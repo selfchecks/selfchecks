@@ -1125,7 +1125,33 @@ describe("DashboardPage", () => {
     }
   });
 
-  it("queues every runnable check from the topbar action", async () => {
+  it("does not queue checks when the topbar action is cancelled", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderDashboard();
+
+    const trigger = screen.getByRole("button", { name: "Run all checks" });
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Run all checks?" });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancel);
+
+    await user.click(cancel);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("queues every runnable check after confirming the topbar action", async () => {
     const user = userEvent.setup();
     const passingCheck = createCheck({
       name: "bff-health",
@@ -1215,6 +1241,14 @@ describe("DashboardPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Run all checks" }));
 
+    const dialog = screen.getByRole("dialog", { name: "Run all checks?" });
+    expect(dialog.textContent).toContain("This will queue 2 checks.");
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ method: "POST" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Yes, run checks" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/checks/check-bff-health/run", {
         method: "POST",

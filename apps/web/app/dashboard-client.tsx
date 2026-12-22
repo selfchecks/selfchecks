@@ -363,6 +363,7 @@ export default function DashboardClient({
   );
   const [notice, setNotice] = useState("");
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>("all");
+  const [runAllTrigger, setRunAllTrigger] = useState<HTMLButtonElement | null>(null);
   const [queueingAllChecks, setQueueingAllChecks] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -803,6 +804,7 @@ export default function DashboardClient({
   }
 
   async function runAllChecks() {
+    setRunAllTrigger(null);
     const checksToRun = allRunnableChecks;
 
     if (checksToRun.length === 0 || queueingAllChecks) {
@@ -819,7 +821,7 @@ export default function DashboardClient({
   }
 
   return (
-    <main className="min-h-screen bg-[#0d1117] text-slate-200">
+    <main className="min-h-screen bg-[#0d1117] text-slate-200" inert={!!runAllTrigger}>
       <h1 className="sr-only">Synthetic checks dashboard</h1>
       <AppSidebar
         accountLabel={settings?.basic.login || initialAccountLabel || "Admin"}
@@ -842,9 +844,10 @@ export default function DashboardClient({
           actions={
             activeView === "dashboard" ? (
               <button
+                aria-haspopup="dialog"
                 className="inline-flex h-10 shrink-0 items-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={queueingAllChecks || allRunnableChecks.length === 0}
-                onClick={() => void runAllChecks()}
+                onClick={(event) => setRunAllTrigger(event.currentTarget)}
                 type="button"
               >
                 <Zap className="h-4 w-4" />
@@ -1016,6 +1019,14 @@ export default function DashboardClient({
           ) : null}
         </section>
       </div>
+      {runAllTrigger ? (
+        <RunAllChecksDialog
+          count={allRunnableChecks.length}
+          onCancel={() => setRunAllTrigger(null)}
+          onConfirm={() => void runAllChecks()}
+          trigger={runAllTrigger}
+        />
+      ) : null}
       {aiAnalysisDrawer ? (
         <AiAnalysisDrawer drawer={aiAnalysisDrawer} onClose={closeAiAnalysisDrawer} />
       ) : null}
@@ -1707,6 +1718,101 @@ function Topbar({ actions }: { actions?: ReactNode }) {
         {actions}
       </div>
     </header>
+  );
+}
+
+function RunAllChecksDialog({
+  count,
+  onCancel,
+  onConfirm,
+  trigger,
+}: {
+  count: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+  trigger: HTMLButtonElement;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    cancelRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      trigger.focus();
+    };
+  }, [trigger]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onCancel();
+        }
+      }}
+    >
+      <section
+        aria-describedby="run-all-description"
+        aria-labelledby="run-all-title"
+        aria-modal="true"
+        className="w-full max-w-md rounded-lg border border-slate-700 bg-[#111821] shadow-2xl shadow-black/60"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            onCancel();
+          }
+        }}
+        role="dialog"
+      >
+        <header className="relative px-5 py-5 sm:pl-20 sm:pr-16">
+          <span className="absolute left-6 top-5 hidden h-10 w-10 items-center justify-center rounded-md bg-blue-950 text-blue-300 sm:flex">
+            <Zap className="h-5 w-5" />
+          </span>
+          <h2
+            className="pr-9 text-lg font-semibold text-slate-100 sm:pr-0"
+            id="run-all-title"
+          >
+            Run all checks?
+          </h2>
+          <p
+            className="mt-2 text-sm leading-5 text-slate-400 sm:mt-1"
+            id="run-all-description"
+          >
+            This will queue {count} {count === 1 ? "check" : "checks"}. Checks already
+            queued or running will be skipped.
+          </p>
+          <button
+            aria-label="Close dialog"
+            className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            onClick={onCancel}
+            type="button"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <footer className="flex justify-end gap-2 border-t border-slate-800 px-6 py-4">
+          <button
+            className="inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+            onClick={onCancel}
+            ref={cancelRef}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="inline-flex h-9 items-center rounded-md bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-45"
+            disabled={count === 0}
+            onClick={onConfirm}
+            type="button"
+          >
+            Yes, run checks
+          </button>
+        </footer>
+      </section>
+    </div>,
+    document.body,
   );
 }
 
