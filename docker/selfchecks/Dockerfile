@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1
 
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS node-runtime
+
 FROM mcr.microsoft.com/playwright:v1.64.1-noble AS app
+
+# Replace Playwright's bundled Node for both web and worker.
+COPY --from=node-runtime /usr/local/bin/node /usr/bin/node
+RUN test "$(node --version)" = "v26.15.1"
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
@@ -10,7 +16,9 @@ RUN npm install --global --force corepack@0.35.0 && corepack enable
 
 COPY . .
 
-RUN yarn install --immutable
+# Yarn 4.13 can throw onCancel when retrying a failed HTTP request.
+RUN --mount=type=cache,id=selfchecks-yarn,target=/root/.yarn/berry/cache \
+  YARN_HTTP_RETRY=0 yarn install --immutable
 RUN --mount=type=secret,id=APPNOTES_KEY \
   if [ -s /run/secrets/APPNOTES_KEY ]; then \
     export NEXT_PUBLIC_APPNOTES_PROJECT_KEY="$(cat /run/secrets/APPNOTES_KEY)"; \
