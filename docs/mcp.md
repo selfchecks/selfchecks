@@ -14,11 +14,17 @@ web service. Set `NEXTAUTH_URL` to the canonical HTTPS dashboard origin and set
 In ChatGPT or Codex, add a plugin with server URL `https://your-selfchecks.example/mcp`
 and choose **OAuth or no authentication**. Discovery and dynamic client registration
 are public. No client ID or secret needs to be entered manually. Sign in using your
-existing Selfchecks admin account, select projects, and approve access. To request
-manual check execution, configure the client scopes as `read run`; the consent page
-also requires you to enable execution explicitly. Default scope is `read`. To record application deployments, request `read deploy`
-and enable that permission on the consent page. Use `read run deploy` for both
-permissions. Existing connections keep their original permissions.
+existing Selfchecks admin account and choose which projects to share.
+
+Read access (`read`) is required. Leave both boxes unchecked for read-only access.
+Select **Run checks manually** (`run`) to allow individual and group runs, or
+**Record application releases** (`deploy`) to allow recording deployments. You can
+select either or both, even if the client requested only `read` or omitted `scope`.
+
+The consent page distinguishes permissions requested by the app from extra access
+you can grant. Both are off by default. The token response reports the permissions
+you approved in `scope`. Existing connections keep their original permissions.
+Reconnect to choose different permissions.
 
 OAuth uses authorization code with PKCE S256. Access tokens expire after 15 minutes;
 refresh tokens rotate on every exchange. Connections expire after 30 days. A reused

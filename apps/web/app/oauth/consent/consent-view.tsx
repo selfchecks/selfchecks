@@ -89,8 +89,8 @@ export function ConsentView({
           </h1>
           <p className="mt-4 break-words text-sm leading-6 text-slate-400">
             <strong className="font-medium text-slate-200">{clientName}</strong> wants
-            to connect to SelfChecks. Review the permissions and choose which projects
-            it can access.
+            to connect to SelfChecks. Choose which projects it can access and what it
+            can do.
           </p>
           <div className="mt-7 border-t border-slate-700/60 pt-5">
             <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
@@ -160,6 +160,9 @@ export function ConsentView({
             <legend className="text-sm font-semibold text-slate-100">
               Permissions
             </legend>
+            <p className="mt-2 text-xs leading-5 text-slate-400">
+              Leave both boxes unchecked for read-only access.
+            </p>
             <ul
               role="list"
               className="mt-3 divide-y divide-slate-700/70 overflow-hidden rounded-xl border border-slate-700/70"
@@ -187,9 +190,7 @@ export function ConsentView({
                 const statusId = `permission-${scope}-status`;
                 return (
                   <li key={scope}>
-                    <label
-                      className={`flex items-start gap-3 p-4 ${requested ? "cursor-pointer transition-colors hover:bg-slate-800/40 focus-within:bg-slate-800/40" : ""}`}
-                    >
+                    <label className="flex cursor-pointer items-start gap-3 p-4 transition-colors hover:bg-slate-800/40 focus-within:bg-slate-800/40">
                       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
                       <span className="min-w-0 flex-1">
                         <span
@@ -207,16 +208,15 @@ export function ConsentView({
                       </span>
                       <span className="mt-0.5 flex shrink-0 flex-col items-end gap-1 text-[11px] text-slate-400 sm:flex-row sm:items-center sm:gap-2">
                         <span id={statusId}>
-                          {requested ? "Optional" : "Not requested"}
+                          {requested ? "Requested by app" : "Extra access"}
                         </span>
                         <input
                           type="checkbox"
                           name={scope}
                           value="yes"
-                          disabled={!requested}
                           aria-labelledby={labelId}
                           aria-describedby={`${descriptionId} ${statusId}`}
-                          className={`h-4 w-4 shrink-0 accent-blue-500 ${focus}`}
+                          className={`h-4 w-4 shrink-0 cursor-pointer accent-blue-500 ${focus}`}
                         />
                       </span>
                     </label>

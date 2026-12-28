@@ -17,18 +17,33 @@ function renderConsent(requestedScopes: string[]) {
 }
 
 describe("ConsentView permissions", () => {
-  it("lists all permissions for a read-only request and identifies session access", () => {
+  it("lets the user add either or both permissions to a read-only request", () => {
     renderConsent(["read"]);
 
     const permissions = within(screen.getByRole("group", { name: "Permissions" }));
     expect(permissions.getAllByRole("listitem")).toHaveLength(3);
     expect(permissions.getByText("Required")).toBeTruthy();
     expect(permissions.getByText(/test sessions and their runs/)).toBeTruthy();
-    expect(permissions.getAllByText("Not requested")).toHaveLength(2);
-    for (const input of permissions.getAllByRole<HTMLInputElement>("checkbox")) {
-      expect(input.disabled).toBe(true);
-      expect(new FormData(input.form!).has(input.name)).toBe(false);
-    }
+    const run = permissions.getByRole<HTMLInputElement>("checkbox", {
+      name: "Run checks manually",
+      description: /Extra access/,
+    });
+    const deploy = permissions.getByRole<HTMLInputElement>("checkbox", {
+      name: "Record application releases",
+      description: /Extra access/,
+    });
+    const form = run.form!;
+    expect(new FormData(form).has("run")).toBe(false);
+    expect(new FormData(form).has("deploy")).toBe(false);
+    fireEvent.click(run);
+    expect(new FormData(form).get("run")).toBe("yes");
+    expect(new FormData(form).has("deploy")).toBe(false);
+    fireEvent.click(deploy);
+    expect(new FormData(form).get("run")).toBe("yes");
+    expect(new FormData(form).get("deploy")).toBe("yes");
+    fireEvent.click(run);
+    expect(new FormData(form).has("run")).toBe(false);
+    expect(new FormData(form).get("deploy")).toBe("yes");
   });
 
   it.each([
@@ -39,7 +54,10 @@ describe("ConsentView permissions", () => {
     (scope, label) => {
       renderConsent(["read", scope]);
 
-      const input = screen.getByRole<HTMLInputElement>("checkbox", { name: label });
+      const input = screen.getByRole<HTMLInputElement>("checkbox", {
+        name: label,
+        description: /Requested by app/,
+      });
       const form = input.form!;
       expect(input.disabled).toBe(false);
       expect(input.checked).toBe(false);

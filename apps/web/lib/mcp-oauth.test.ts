@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import {
   auth,
+  extractWWWAuthenticateParams,
   type OAuthClientProvider,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
@@ -114,6 +115,7 @@ import {
 } from "./mcp-oauth";
 import {
   authorizationServerMetadata,
+  mcpUnauthorized,
   protectedResourceMetadata,
   boundedOAuthBody,
 } from "./mcp-oauth-http";
@@ -128,8 +130,7 @@ const callback = "https://client.example/callback";
 async function authorize(
   options: {
     method?: string;
-    run?: boolean;
-    deploy?: boolean;
+    scope?: string;
     allowDeploy?: boolean;
     allowRun?: boolean;
     denied?: boolean;
@@ -148,11 +149,7 @@ async function authorize(
       code_challenge: challenge,
       code_challenge_method: "S256",
       resource: "https://checks.test/mcp",
-      scope: [
-        "read",
-        ...(options.run ? ["run"] : []),
-        ...(options.deploy ? ["deploy"] : []),
-      ].join(" "),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
       state: "state & expected",
     }),
   );
@@ -191,28 +188,38 @@ describe("MCP OAuth lifecycle", () => {
     });
     db.tables.project!.push({ slug: "shop" });
   });
-  it("grants deploy only when explicitly requested and approved, and prevents refresh escalation", async () => {
-    for (const options of [
-      { deploy: true },
-      { allowDeploy: true },
-      { deploy: true, allowDeploy: true },
-    ]) {
+  it.each([
+    [{ scope: "read" }, "read"],
+    [{ scope: "read", allowRun: true }, "read run"],
+    [{ scope: "read", allowDeploy: true }, "read deploy"],
+    [{ scope: "read", allowRun: true, allowDeploy: true }, "read run deploy"],
+    [{ allowRun: true, allowDeploy: true }, "read run deploy"],
+    [{ scope: "read run deploy" }, "read"],
+    [{ scope: "read deploy", allowDeploy: true }, "read deploy"],
+  ])(
+    "grants only the user's selections for %o and keeps %s as the refresh limit",
+    async (options, expected) => {
       const { client, params } = await authorize(options);
       const tokens = await exchangeOAuthToken(params, null);
-      const granted = Boolean(options.deploy && options.allowDeploy);
-      expect(tokens.scope).toBe(granted ? "read deploy" : "read");
-      expect(
-        (await authenticateOAuthAccess(tokens.access_token))?.scopes.includes("deploy"),
-      ).toBe(granted);
-      if (!granted)
+      expect(tokens.scope).toBe(expected);
+      expect(await authenticateOAuthAccess(tokens.access_token)).toEqual({
+        scopes: expected.split(" "),
+        projectSlugs: ["shop"],
+      });
+      if (expected !== "read run deploy")
         await expect(
           exchangeOAuthToken(
-            refresh(client.client_id, tokens.refresh_token, "read deploy"),
+            refresh(client.client_id, tokens.refresh_token, "read run deploy"),
             null,
           ),
-        ).rejects.toThrow();
-    }
-  });
+        ).rejects.toMatchObject({ code: "invalid_scope" });
+      const rotated = await exchangeOAuthToken(
+        refresh(client.client_id, tokens.refresh_token),
+        null,
+      );
+      expect(rotated.scope).toBe(expected);
+    },
+  );
   it("discovers canonical endpoints and performs consent, PKCE exchange, refresh and revocation", async () => {
     expect(protectedResourceMetadata()).toMatchObject({
       resource: "https://checks.test/mcp",
@@ -222,7 +229,7 @@ describe("MCP OAuth lifecycle", () => {
       registration_endpoint: "https://checks.test/oauth/register",
       code_challenge_methods_supported: ["S256"],
     });
-    const { client, params, location } = await authorize({ run: true });
+    const { client, params, location } = await authorize({ scope: "read run" });
     expect(new URL(location).searchParams.get("state")).toBe("state & expected");
     expect(new URL(location).searchParams.get("iss")).toBe("https://checks.test");
     const tokens = await exchangeOAuthToken(params, null);
@@ -281,7 +288,7 @@ describe("MCP OAuth lifecycle", () => {
     expect(db.tables.oAuthGrant).toHaveLength(1);
   });
   it("allows run only after explicit consent, narrows scopes and revokes the whole grant on refresh replay", async () => {
-    const { client, params } = await authorize({ run: true, allowRun: true });
+    const { client, params } = await authorize({ scope: "read run", allowRun: true });
     const original = await exchangeOAuthToken(params, null);
     expect(await authenticateOAuthAccess(original.access_token)).toMatchObject({
       scopes: ["read", "run"],
@@ -409,7 +416,7 @@ describe("MCP OAuth lifecycle", () => {
     expect(() => validateConsentCsrf("request-other", "session-one", csrf)).toThrow();
     expect(() => validateConsentCsrf("request", "session-two", csrf)).toThrow();
   });
-  it("works with real MCP SDK discovery, registration, PKCE and token exchange", async () => {
+  it("preserves user-selected run access through MCP SDK discovery, exchange and refresh", async () => {
     let info: OAuthClientInformationMixed | undefined;
     let tokens: OAuthTokens | undefined;
     let codeVerifier = "";
@@ -421,7 +428,6 @@ describe("MCP OAuth lifecycle", () => {
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
-        scope: "read run",
       },
       clientInformation: () => info,
       saveClientInformation: (value) => {
@@ -456,13 +462,12 @@ describe("MCP OAuth lifecycle", () => {
     };
     const options = {
       serverUrl: "https://checks.test/mcp",
-      resourceMetadataUrl: new URL(
-        "https://checks.test/.well-known/oauth-protected-resource/mcp",
-      ),
+      ...extractWWWAuthenticateParams(mcpUnauthorized()),
       fetchFn: fetchMock,
     };
     expect(await auth(provider, options)).toBe("REDIRECT");
     expect(info?.client_id).toBeTruthy();
+    expect(authorizationUrl!.searchParams.get("scope")).toBe("read");
     // Simulate consent in an isolated test database; no real browser, account or login involved.
     const pending = await beginOAuthAuthorization(authorizationUrl!.searchParams);
     const location = await approveOAuthAuthorization(pending.id, ["shop"], true);
@@ -477,5 +482,6 @@ describe("MCP OAuth lifecycle", () => {
     const first = tokens!.refresh_token;
     expect(await auth(provider, options)).toBe("AUTHORIZED");
     expect(tokens!.refresh_token).not.toBe(first);
+    expect(tokens!.scope).toBe("read run");
   });
 });

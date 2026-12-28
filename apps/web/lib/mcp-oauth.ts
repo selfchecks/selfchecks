@@ -219,9 +219,10 @@ export async function approveOAuthAuthorization(
 ) {
   const pending = await pendingAuthorization(id);
   const projectSlugs = [...new Set(projects)];
-  const scopes =
-    allowRun && pending.requestedScopes.includes("run") ? ["read", "run"] : ["read"];
-  if (allowDeploy && pending.requestedScopes.includes("deploy")) scopes.push("deploy");
+  // The client request informs the consent screen. The owner chooses the grant (RFC 6749 §3.3).
+  const scopes = ["read"];
+  if (allowRun) scopes.push("run");
+  if (allowDeploy) scopes.push("deploy");
   if (!denied) {
     if (
       !projectSlugs.length ||
